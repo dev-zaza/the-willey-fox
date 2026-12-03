@@ -1,5 +1,6 @@
 {
-  "syncedAt": "2026-11-12T04:37:13.711Z",
+  "syncedAt": "2026-11-28T08:15:51.031Z",
   "filesCopied": 173,
-  "note": "Run after WF-mapping daily pipeline. Recalculate h3_safety_scores via safety-engine ingest jobs."
+  "areaLayerFiles": 28,
+  "note": "Run after WF-mapping daily pipeline. Area layers are static files served by AreaLayerService; city knowledge/guides are read from src/assets."
 }

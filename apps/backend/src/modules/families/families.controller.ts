@@ -93,6 +93,16 @@ export class FamiliesController {
     return { success: true };
   }
 
+  @Delete(':id/invites/:inviteId')
+  async cancelInvite(
+    @CurrentUser('id') requesterId: string,
+    @Param('id', ParseUUIDPipe) familyId: string,
+    @Param('inviteId', ParseUUIDPipe) inviteId: string,
+  ) {
+    await this.familiesService.cancelInvite(familyId, requesterId, inviteId);
+    return { success: true };
+  }
+
   @Post(':id/qr-codes')
   async addQrToFamily(
     @CurrentUser('id') userId: string,

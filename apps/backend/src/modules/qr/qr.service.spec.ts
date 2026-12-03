@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { QrService } from './qr.service';
 import { DRIZZLE } from '../../database/database.module';
 import { SettingsService } from '../settings/settings.service';
-import { CloudinaryService } from '../users/cloudinary.service';
+import { R2StorageService } from '../users/r2-storage.service';
 
 // ─── Drizzle mock factory ─────────────────────────────────────────────────────
 // QrService uses two query patterns:
@@ -67,7 +67,7 @@ const mockSettings = {
   getPricingConfig: jest.fn(),
 };
 
-const mockCloudinary = {
+const mockR2Storage = {
   uploadQrPhoto: jest.fn().mockResolvedValue('https://cdn.example.com/qr_photo.jpg'),
   uploadAvatar: jest.fn(),
   uploadReportPhoto: jest.fn(),
@@ -115,7 +115,7 @@ describe('QrService', () => {
         { provide: DRIZZLE, useValue: db },
         { provide: ConfigService, useValue: mockConfig },
         { provide: SettingsService, useValue: mockSettings },
-        { provide: CloudinaryService, useValue: mockCloudinary },
+        { provide: R2StorageService, useValue: mockR2Storage },
       ],
     }).compile();
 
@@ -127,10 +127,10 @@ describe('QrService', () => {
   });
 
   describe('uploadPhoto', () => {
-    it('uploads via Cloudinary and stores photoUrl', async () => {
+    it('uploads via R2 and stores photoUrl', async () => {
       enqueueLimit([{ id: 'qr-1' }]);
       const result = await service.uploadPhoto('qr-1', Buffer.from('png'));
-      expect(mockCloudinary.uploadQrPhoto).toHaveBeenCalledWith(Buffer.from('png'), 'qr-1');
+      expect(mockR2Storage.uploadQrPhoto).toHaveBeenCalledWith(Buffer.from('png'), 'qr-1');
       expect(result.photoUrl).toBe('https://cdn.example.com/qr_photo.jpg');
       expect(db.update).toHaveBeenCalled();
     });

@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Location from 'expo-location';
 import Constants from 'expo-constants';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Alert,
   Animated,
@@ -576,6 +576,21 @@ export default function MapScreen() {
     };
   }, []);
 
+  // Refresh active SOS beacons (family, emergency contacts, and nearby) on focus + every 30s
+  useFocusEffect(
+    useCallback(() => {
+      const fetchSos = () => {
+        const reg = currentRegionRef.current;
+        const lat = reg?.latitude ?? 51.5074;
+        const lng = reg?.longitude ?? -0.1278;
+        emergencyService.getActiveSosNear(lat, lng, 3200).then(setSosBeacons).catch(() => {});
+      };
+      fetchSos();
+      const interval = setInterval(fetchSos, 30_000);
+      return () => clearInterval(interval);
+    }, []),
+  );
+
   const visiblePins =
     activeFilter === 'all' ? pins : pins.filter((p) => p.type === activeFilter);
 
@@ -896,6 +911,12 @@ export default function MapScreen() {
               key={`sos-${beacon.id}`}
               id={`sos-${beacon.id}`}
               coordinate={[parseFloat(beacon.lng), parseFloat(beacon.lat)]}
+              onSelected={() => {
+                Alert.alert(
+                  beacon.senderName ? `SOS Alert — ${beacon.senderName}` : 'Active SOS Alert',
+                  beacon.message || 'Someone needs immediate help at this location.',
+                );
+              }}
             >
               <SosBeaconMarker />
             </PointAnnotation>

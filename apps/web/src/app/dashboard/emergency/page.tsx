@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Shield, UserPlus, Trash2, Check, AlertTriangle } from 'lucide-react';
-import { emergency, users as usersApi, type EmergencyContactRecord } from '@/lib/api';
+import { emergency, families, users as usersApi, type EmergencyContactRecord } from '@/lib/api';
 
 type View = 'main' | 'add';
 
 export default function EmergencyPage() {
   const [contacts, setContacts] = useState<EmergencyContactRecord[]>([]);
+  const [familyMemberCount, setFamilyMemberCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<View>('main');
   const [searchQuery, setSearchQuery] = useState('');
@@ -18,7 +19,18 @@ export default function EmergencyPage() {
   const [sosMessage, setSosMessage] = useState('');
 
   useEffect(() => {
-    emergency.listContacts().then(setContacts).finally(() => setLoading(false));
+    Promise.all([
+      emergency.listContacts(),
+      families
+        .list()
+        .then((list) => (list[0] ? families.get(list[0].familyId) : null))
+        .catch(() => null),
+    ])
+      .then(([contactList, fam]) => {
+        setContacts(contactList);
+        setFamilyMemberCount(Math.max(0, (fam?.members?.length ?? 0) - 1));
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   async function search() {
@@ -64,8 +76,9 @@ export default function EmergencyPage() {
 
   async function triggerSos() {
     const acceptedCount = contacts.filter((c) => c.status === 'accepted').length;
-    if (acceptedCount === 0) { alert('Add accepted contacts first'); return; }
-    if (!confirm(`Send SOS to ${acceptedCount} contact${acceptedCount !== 1 ? 's' : ''}?`)) return;
+    const recipientCount = acceptedCount + familyMemberCount;
+    if (recipientCount === 0) { alert('Add an accepted emergency contact or family member first'); return; }
+    if (!confirm(`Send SOS to ${recipientCount} contact${recipientCount !== 1 ? 's' : ''}/family member${recipientCount !== 1 ? 's' : ''}?`)) return;
 
     setSosLoading(true);
     try {
@@ -92,8 +105,8 @@ export default function EmergencyPage() {
 
   if (view === 'add') {
     return (
-      <div className="min-h-screen bg-surface p-6">
-        <div className="max-w-xl mx-auto space-y-6">
+      <div className="min-h-screen w-full bg-surface p-6">
+        <div className="mx-auto w-full max-w-xl space-y-6">
           <div className="flex items-center gap-3">
             <button onClick={() => { setView('main'); setSearchResults([]); setSearchQuery(''); }} className="text-[#7a6957] hover:text-white transition-colors text-sm font-semibold">← Back</button>
             <h1 className="text-xl font-bold text-white">Add Emergency Contact</h1>
@@ -150,8 +163,8 @@ export default function EmergencyPage() {
   }
 
   return (
-    <div className="min-h-screen bg-surface p-6">
-      <div className="max-w-xl mx-auto space-y-6">
+    <div className="min-h-screen w-full bg-surface p-6">
+      <div className="mx-auto w-full max-w-xl space-y-6">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold text-white">Emergency</h1>
           <button
@@ -189,8 +202,8 @@ export default function EmergencyPage() {
             <AlertTriangle className="w-5 h-5" />
             {sosLoading ? 'Sending…' : 'Send SOS Alert'}
           </button>
-          {accepted.length === 0 && !loading && (
-            <p className="text-[#9d8c7a] text-xs">Add accepted contacts to enable SOS</p>
+          {accepted.length === 0 && familyMemberCount === 0 && !loading && (
+            <p className="text-[#9d8c7a] text-xs">Add an accepted emergency contact or family member to enable SOS</p>
           )}
         </div>
 

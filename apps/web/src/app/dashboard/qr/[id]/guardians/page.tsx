@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Shield, CheckCircle, Trash2, Mail } from 'lucide-react';
+import { ArrowLeft, Shield, CheckCircle, Trash2, Mail, Copy, Check } from 'lucide-react';
 import { guardians, type Guardian } from '@/lib/api';
 
 function guardianPerson(g: Guardian) {
@@ -16,7 +16,8 @@ export default function GuardiansPage() {
   const [loading, setLoading] = useState(true);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviting, setInviting] = useState(false);
-  const [inviteMsg, setInviteMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [inviteMsg, setInviteMsg] = useState<{ type: 'success' | 'error'; text: string; acceptUrl?: string } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     guardians.listForQr(id).then(setList).catch(() => setList([])).finally(() => setLoading(false));
@@ -41,11 +42,16 @@ export default function GuardiansPage() {
     try {
       const result = await guardians.inviteByEmail(id, inviteEmail.trim());
       if (result.invited) {
-        setInviteMsg({ type: 'success', text: `Invite sent to ${result.email}. They'll receive an email to accept.` });
+        setInviteMsg({
+          type: 'success',
+          text: `Invite sent to ${result.email}. They can accept via email or the link below.`,
+          acceptUrl: result.acceptUrl,
+        });
       } else {
         setInviteMsg({ type: 'success', text: `${inviteEmail.trim()} was found and added as a guardian.` });
-        guardians.listForQr(id).then(setList).catch(() => undefined);
       }
+      // Refresh list immediately so newly pending or active guardians appear right away
+      guardians.listForQr(id).then(setList).catch(() => undefined);
       setInviteEmail('');
     } catch (err: any) {
       const code = err?.code ?? err?.message ?? 'Unknown error';
@@ -87,9 +93,29 @@ export default function GuardiansPage() {
             </button>
           </form>
           {inviteMsg && (
-            <p className={`mt-2 text-xs ${inviteMsg.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
-              {inviteMsg.text}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className={`text-xs ${inviteMsg.type === 'success' ? 'text-green-600' : 'text-red-500'}`}>
+                {inviteMsg.text}
+              </p>
+              {inviteMsg.acceptUrl && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(inviteMsg.acceptUrl!);
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 2000);
+                    } catch {
+                      window.prompt('Copy invite link:', inviteMsg.acceptUrl!);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-surface-border px-2.5 py-1 text-xs font-medium text-[#5C5245] hover:bg-black/5"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? 'Copied' : 'Copy invite link'}
+                </button>
+              )}
+            </div>
           )}
         </div>
 

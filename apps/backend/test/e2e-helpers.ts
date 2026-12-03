@@ -11,7 +11,7 @@ import { eq, sql } from 'drizzle-orm';
 import { AppModule } from '../src/app.module';
 import { DRIZZLE, type DrizzleDB } from '../src/database/database.module';
 import { users, crimeIncidents, familyInvites, h3SafetyScores } from '../src/database/schema';
-import { CloudinaryService } from '../src/modules/users/cloudinary.service';
+import { R2StorageService } from '../src/modules/users/r2-storage.service';
 import { UkPoliceAdapter } from '../src/modules/safety-engine/adapters/uk-police.adapter';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 
@@ -40,7 +40,7 @@ export async function createE2EApp(): Promise<E2EContext> {
   const moduleFixture: TestingModule = await Test.createTestingModule({
     imports: [AppModule],
   })
-    .overrideProvider(CloudinaryService)
+    .overrideProvider(R2StorageService)
     .useValue({
       uploadAvatar: jest.fn(async () => 'https://cdn.example.com/avatar.jpg'),
       uploadReportPhoto: jest.fn(async () => 'https://cdn.example.com/report.jpg'),

@@ -10,6 +10,7 @@ import { Map, Tag, Bell, MessageSquare, Shield, Navigation, ShieldCheck, X, Loca
 import { BottomDock } from '@/components/ui/bottom-dock';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { SearchBar } from '@/components/ui/search-bar';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { AreaSafetyPanel } from '@/components/dashboard/area-safety-panel';
 import { MobileMenuButton } from '@/components/dashboard/mobile-menu-button';
 import { useAuth } from '@/context/auth-context';
@@ -123,12 +124,14 @@ export function DashboardClient() {
   const [areaPanel, setAreaPanel] = useState<AreaPanelSeed | null>(null);
   const [mapAlert, setMapAlert] = useState<Report | null>(null);
   const [alertDismissed, setAlertDismissed] = useState(false);
-  const [sosBeacons, setSosBeacons] = useState<Array<{ id: string; lat: number; lng: number; message?: string | null }>>([]);
+  const [sosBeacons, setSosBeacons] = useState<
+    Array<{ id: string; lat: number; lng: number; message?: string | null; senderName?: string | null }>
+  >([]);
   const [missingAlerts, setMissingAlerts] = useState<
     Array<{ id: string; lat: number; lng: number; name?: string | null; photoUrl?: string | null }>
   >([]);
   const [areaAlertSheet, setAreaAlertSheet] = useState<
-    | { kind: 'sos'; id: string; lat: number; lng: number; message?: string | null }
+    | { kind: 'sos'; id: string; lat: number; lng: number; message?: string | null; senderName?: string | null }
     | { kind: 'missing'; id: string; lat: number; lng: number; name?: string | null; photoUrl?: string | null }
     | null
   >(null);
@@ -147,66 +150,80 @@ export function DashboardClient() {
     usersApi.updateLocation(userLocation.lat, userLocation.lng).catch(() => {});
   }, [user, userLocation?.lat, userLocation?.lng]);
 
-  // Load nearby SOS + missing-child broadcasts for map overlays
+  // Load nearby + family/contact SOS + missing-child broadcasts for map overlays
+  const refreshMapAlerts = useCallback(async (overrideCoords?: { lat?: number; lng?: number }) => {
+    const boundsMid = lastBounds
+      ? { lat: (lastBounds.minLat + lastBounds.maxLat) / 2, lng: (lastBounds.minLng + lastBounds.maxLng) / 2 }
+      : null;
+    const lat = overrideCoords?.lat ?? userLocation?.lat ?? mapCenter?.lat ?? searchedPlace?.lat ?? boundsMid?.lat ?? 51.5074;
+    const lng = overrideCoords?.lng ?? userLocation?.lng ?? mapCenter?.lng ?? searchedPlace?.lng ?? boundsMid?.lng ?? -0.1278;
+
+    try {
+      const rows = await emergency.getActiveSosNear(lat, lng, 3200);
+      const beacons = (rows as SosAlert[])
+        .map((r) => {
+          const slat = r.lat != null ? Number(r.lat) : NaN;
+          const slng = r.lng != null ? Number(r.lng) : NaN;
+          if (!Number.isFinite(slat) || !Number.isFinite(slng)) return null;
+          return {
+            id: r.id,
+            lat: slat,
+            lng: slng,
+            message: r.message ?? null,
+            senderName: r.senderName ?? null,
+          };
+        })
+        .filter(
+          (x): x is { id: string; lat: number; lng: number; message: string | null; senderName: string | null } =>
+            x != null,
+        );
+      setSosBeacons(beacons);
+    } catch {
+      // Keep existing beacons on transient network failure
+    }
+
+    try {
+      const res = await broadcasts.listPublic(1, 50);
+      const items = (res.items as BroadcastListItem[])
+        .map((b) => {
+          const blat = b.lat != null ? Number(b.lat) : NaN;
+          const blng = b.lng != null ? Number(b.lng) : NaN;
+          if (!Number.isFinite(blat) || !Number.isFinite(blng)) return null;
+          const dLat = (blat - lat) * 111000;
+          const dLng = (blng - lng) * 111000 * Math.cos((lat * Math.PI) / 180);
+          if (Math.hypot(dLat, dLng) > 8000) return null;
+          return {
+            id: b.id,
+            lat: blat,
+            lng: blng,
+            name: b.name ?? null,
+            photoUrl: b.photoUrl ?? null,
+          };
+        })
+        .filter(
+          (x): x is { id: string; lat: number; lng: number; name: string | null; photoUrl: string | null } =>
+            x != null,
+        );
+      setMissingAlerts(items);
+    } catch {
+      // Keep existing missing alerts on transient network failure
+    }
+  }, [userLocation?.lat, userLocation?.lng, mapCenter?.lat, mapCenter?.lng, searchedPlace?.lat, searchedPlace?.lng, lastBounds]);
+
   useEffect(() => {
-    const lat = userLocation?.lat ?? mapCenter?.lat ?? searchedPlace?.lat;
-    const lng = userLocation?.lng ?? mapCenter?.lng ?? searchedPlace?.lng;
-    if (lat == null || lng == null) return;
-
-    let cancelled = false;
-    emergency
-      .getActiveSosNear(lat, lng, 3200)
-      .then((rows) => {
-        if (cancelled) return;
-        const beacons = (rows as SosAlert[])
-          .map((r) => {
-            const slat = r.lat != null ? Number(r.lat) : NaN;
-            const slng = r.lng != null ? Number(r.lng) : NaN;
-            if (!Number.isFinite(slat) || !Number.isFinite(slng)) return null;
-            return { id: r.id, lat: slat, lng: slng, message: r.message ?? null };
-          })
-          .filter((x): x is { id: string; lat: number; lng: number; message: string | null } => x != null);
-        setSosBeacons(beacons);
-      })
-      .catch(() => {
-        if (!cancelled) setSosBeacons([]);
-      });
-
-    broadcasts
-      .listPublic(1, 50)
-      .then((res) => {
-        if (cancelled) return;
-        const items = (res.items as BroadcastListItem[])
-          .map((b) => {
-            const blat = b.lat != null ? Number(b.lat) : NaN;
-            const blng = b.lng != null ? Number(b.lng) : NaN;
-            if (!Number.isFinite(blat) || !Number.isFinite(blng)) return null;
-            // Rough 5 km filter around current map focus
-            const dLat = (blat - lat) * 111000;
-            const dLng = (blng - lng) * 111000 * Math.cos((lat * Math.PI) / 180);
-            if (Math.hypot(dLat, dLng) > 8000) return null;
-            return {
-              id: b.id,
-              lat: blat,
-              lng: blng,
-              name: b.name ?? null,
-              photoUrl: b.photoUrl ?? null,
-            };
-          })
-          .filter(
-            (x): x is { id: string; lat: number; lng: number; name: string | null; photoUrl: string | null } =>
-              x != null,
-          );
-        setMissingAlerts(items);
-      })
-      .catch(() => {
-        if (!cancelled) setMissingAlerts([]);
-      });
-
-    return () => {
-      cancelled = true;
+    void refreshMapAlerts();
+    const timer = window.setInterval(() => {
+      void refreshMapAlerts();
+    }, 30_000);
+    const onFocus = () => {
+      void refreshMapAlerts();
     };
-  }, [userLocation?.lat, userLocation?.lng, mapCenter?.lat, mapCenter?.lng, searchedPlace?.lat, searchedPlace?.lng]);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [refreshMapAlerts]);
 
   const closeModal = useCallback(() => {
     setModal('none');
@@ -475,11 +492,15 @@ export function DashboardClient() {
           <div className="mb-2 flex items-start justify-between gap-2">
             <div>
               <p className="text-xs font-extrabold uppercase tracking-wider text-[#8A7B67]">
-                {areaAlertSheet.kind === 'sos' ? 'SOS in your area' : 'Missing child nearby'}
+                {areaAlertSheet.kind === 'sos'
+                  ? areaAlertSheet.senderName
+                    ? `SOS alert · ${areaAlertSheet.senderName}`
+                    : 'SOS in your area'
+                  : 'Missing child nearby'}
               </p>
               <p className="mt-1 text-sm font-bold text-[#17130F]">
                 {areaAlertSheet.kind === 'sos'
-                  ? areaAlertSheet.message || 'Someone nearby needs help'
+                  ? areaAlertSheet.message || 'Needs immediate help'
                   : areaAlertSheet.name || 'Missing person'}
               </p>
             </div>
@@ -597,28 +618,11 @@ export function DashboardClient() {
         </div>
       </div>
 
-      {/* Desktop overlay chrome — search + UK/Global left, tools right */}
+      {/* Desktop overlay chrome — search left, tools right */}
       <div className="pointer-events-none absolute inset-0 z-20 hidden lg:block">
         <div className="pointer-events-auto absolute left-4 top-4 z-30 flex max-w-[calc(100%-420px)] flex-wrap items-start gap-2">
           <div className="w-[min(344px,var(--desktop-panel))]">
             <SearchBar onSelect={handleSearchSelect} placeholder="Search a city or country…" />
-          </div>
-          <div className="flex overflow-hidden rounded-xl border border-[#D8CBB6] bg-white shadow-[0_10px_26px_-14px_rgba(23,19,15,.5)]">
-            {(['uk', 'global'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  setSafetyMode(m);
-                  if (!safetyOverlayOn) void toggleSafetyOverlay();
-                }}
-                className={`px-3.5 py-2.5 text-xs font-bold ${
-                  safetyMode === m ? 'bg-[#17130F] text-white' : 'text-[#5C5245] hover:bg-[#FBF7F1]'
-                }`}
-              >
-                {m === 'uk' ? 'UK · Live data' : 'Global · 186 countries'}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -635,7 +639,7 @@ export function DashboardClient() {
             </div>
             <button
               type="button"
-              onClick={() => router.push(`/dashboard/alerts/${mapAlert.id}`)}
+              onClick={() => router.push(`/dashboard/messages?reportId=${encodeURIComponent(mapAlert.id)}`)}
               className="rounded-lg bg-brand-500 px-2.5 py-1 text-xs font-bold text-white"
             >
               Help
@@ -651,59 +655,82 @@ export function DashboardClient() {
           </div>
         ) : null}
 
-        <div
-          className={`pointer-events-auto absolute top-4 flex flex-col gap-2 ${
-            areaPanel ? 'right-[calc(var(--desktop-panel)+1.5rem)]' : safetyOverlayOn ? 'right-[22rem]' : 'right-4'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={toggleSafetyOverlay}
-            disabled={safetyOverlayLoading}
-            className={`${toolBtn} ${
-              safetyOverlayOn
-                ? 'border-green-500/50 bg-green-500/15 text-green-700'
-                : 'border-surface-border text-[#7a6957] hover:text-[var(--text-primary)]'
+        <TooltipProvider delayDuration={150}>
+          <div
+            className={`pointer-events-auto absolute top-4 flex flex-col gap-2 ${
+              areaPanel ? 'right-[calc(var(--desktop-panel)+1.5rem)]' : safetyOverlayOn ? 'right-[22rem]' : 'right-4'
             }`}
-            aria-label="Toggle safety grid"
-            title="Safety grid — live crime colours on the map"
           >
-            <ShieldCheck className="h-4 w-4" />
-            <span className="sr-only">Safety grid</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => { void openAreaReport(); }}
-            className={`${toolBtn} border-surface-border text-[#FF7B14] hover:text-brand-500`}
-            aria-label="Area safety report"
-            title="Area safety & travel guide"
-          >
-            <BarChart3 className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRecenterToUser}
-            disabled={locating || locationLoading}
-            className={`${toolBtn} ${
-              userLocation
-                ? 'border-blue-500/40 text-blue-500'
-                : 'border-surface-border text-[#7a6957] hover:text-[var(--text-primary)]'
-            }`}
-            aria-label="My location"
-            title={locationError ?? 'Center map on your location'}
-          >
-            <LocateFixed className={`h-4 w-4 ${locating || locationLoading ? 'animate-pulse' : ''}`} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setModal('directions')}
-            className={`${toolBtn} border-surface-border text-[#7a6957] hover:text-[var(--text-primary)]`}
-            aria-label="Directions"
-            title="Get directions"
-          >
-            <Navigation className="h-4 w-4" />
-          </button>
-        </div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={toggleSafetyOverlay}
+                  disabled={safetyOverlayLoading}
+                  className={`${toolBtn} ${
+                    safetyOverlayOn
+                      ? 'border-green-500/50 bg-green-500/15 text-green-700'
+                      : 'border-surface-border text-[#7a6957] hover:text-[var(--text-primary)]'
+                  }`}
+                  aria-label="Toggle safety grid"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span className="sr-only">Safety grid</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="left">
+                {safetyOverlayOn ? 'Hide safety grid' : 'Safety grid — live crime colours on the map'}
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => { void openAreaReport(); }}
+                  className={`${toolBtn} border-surface-border text-[#FF7B14] hover:text-brand-500`}
+                  aria-label="Area safety report"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="left">Area safety &amp; travel guide</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={handleRecenterToUser}
+                  disabled={locating || locationLoading}
+                  className={`${toolBtn} ${
+                    userLocation
+                      ? 'border-blue-500/40 text-blue-500'
+                      : 'border-surface-border text-[#7a6957] hover:text-[var(--text-primary)]'
+                  }`}
+                  aria-label="My location"
+                >
+                  <LocateFixed className={`h-4 w-4 ${locating || locationLoading ? 'animate-pulse' : ''}`} />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="left">{locationError ?? 'Center map on your location'}</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => setModal('directions')}
+                  className={`${toolBtn} border-surface-border text-[#7a6957] hover:text-[var(--text-primary)]`}
+                  aria-label="Directions"
+                >
+                  <Navigation className="h-4 w-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="left">Get directions</TooltipContent>
+            </Tooltip>
+          </div>
+        </TooltipProvider>
 
         <div className="pointer-events-auto absolute bottom-28 left-4 z-30 flex flex-wrap gap-2 lg:bottom-8">
           <button
@@ -756,15 +783,23 @@ export function DashboardClient() {
       </div>
 
       {/* FAB — create pin */}
-      <button
-        onClick={() => setModal('create-pin')}
-        className={`absolute z-20 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-brand-500 text-2xl text-white shadow-lg brand-glow transition-transform hover:scale-105 hover:bg-brand-600 active:scale-95 bottom-24 right-4 lg:bottom-8 ${
-          areaPanel ? 'lg:right-[calc(var(--desktop-panel)+1.5rem)]' : safetyOverlayOn ? 'lg:right-[22rem]' : 'lg:right-4'
-        }`}
-        aria-label="Add pin"
-      >
-        +
-      </button>
+      <TooltipProvider delayDuration={150}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => setModal('create-pin')}
+              className={`absolute z-20 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-brand-500 text-2xl text-white shadow-lg brand-glow transition-transform hover:scale-105 hover:bg-brand-600 active:scale-95 bottom-24 right-4 lg:bottom-8 ${
+                areaPanel ? 'lg:right-[calc(var(--desktop-panel)+1.5rem)]' : safetyOverlayOn ? 'lg:right-[22rem]' : 'lg:right-4'
+              }`}
+              aria-label="Add pin"
+            >
+              +
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="left">Add safety pin</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
 
       {/* Bottom dock — 5 core items; People / Places / Shop / Account in hamburger */}
       <BottomDock
@@ -827,7 +862,27 @@ export function DashboardClient() {
       </BottomSheet>
 
       <BottomSheet open={modal === 'emergency'} onClose={closeModal} title="Emergency" snapPoint="full">
-        {modal === 'emergency' && <EmergencyModal onClose={closeModal} />}
+        {modal === 'emergency' && (
+          <EmergencyModal
+            onClose={closeModal}
+            defaultLocation={
+              userLocation ??
+              mapCenter ??
+              (lastBounds
+                ? {
+                    lat: (lastBounds.minLat + lastBounds.maxLat) / 2,
+                    lng: (lastBounds.minLng + lastBounds.maxLng) / 2,
+                  }
+                : null)
+            }
+            onSosTriggered={(coords) => {
+              if (coords?.lat != null && coords?.lng != null) {
+                setMapCenter({ lat: coords.lat, lng: coords.lng });
+              }
+              void refreshMapAlerts(coords);
+            }}
+          />
+        )}
       </BottomSheet>
 
       <BottomSheet open={modal === 'messages'} onClose={closeModal} title="Messages" snapPoint="full">

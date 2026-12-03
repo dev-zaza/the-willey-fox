@@ -161,7 +161,22 @@ describe('GuardiansService', () => {
       enqueueDirect([row]); // innerJoin().where() resolves directly
 
       const result = await service.listGuardians('qr-1');
-      expect(result).toEqual([row]);
+      expect(result).toEqual([
+        {
+          id: 'gm-1',
+          userId: 'guardian-1',
+          status: 'active',
+          addedBy: 'guardian-1',
+          createdAt: row.createdAt,
+          user: {
+            id: 'guardian-1',
+            firstName: 'Jane',
+            lastName: 'Smith',
+            email: 'jane@test.com',
+            avatarUrl: null,
+          },
+        },
+      ]);
     });
   });
 

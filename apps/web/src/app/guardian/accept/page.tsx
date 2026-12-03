@@ -2,8 +2,8 @@
 
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1';
+import { guardians } from '@/lib/api';
+import { getAccessToken } from '@/lib/auth';
 
 function AcceptContent() {
   const router = useRouter();
@@ -19,7 +19,7 @@ function AcceptContent() {
       return;
     }
 
-    const authToken = typeof window !== 'undefined' ? localStorage.getItem('safetag_access_token') : null;
+    const authToken = getAccessToken();
     if (!authToken) {
       router.push(`/login?redirect=${encodeURIComponent('/guardian/accept?token=' + token)}`);
       return;
@@ -27,38 +27,20 @@ function AcceptContent() {
 
     (async () => {
       try {
-        // The token encodes the invite; we need to find the qrCodeId from the invite.
-        // Backend endpoint: POST /qr/:qrCodeId/guardians/invite/accept { token }
-        // Since qrCodeId is unknown here, backend exposes a top-level accept endpoint.
-        // We call POST /guardians/invite/accept { token }
-        const res = await fetch(`${BASE_URL}/guardians/invite/accept`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({ token }),
-        });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => null);
-          const code = data?.message ?? data?.code ?? 'Unknown error';
-          if (code === 'INVITE_EXPIRED') {
-            throw new Error('This invite has expired. Please ask the QR owner to send a new one.');
-          }
-          if (code === 'INVITE_ALREADY_USED') {
-            throw new Error('This invite has already been used.');
-          }
-          if (code === 'OWNER_CANNOT_BE_GUARDIAN') {
-            throw new Error('You cannot be a guardian of your own QR code.');
-          }
-          throw new Error(code);
-        }
-
+        await guardians.acceptInvite(token);
         setStatus('success');
       } catch (err) {
         setStatus('error');
-        setMessage(err instanceof Error ? err.message : 'Something went wrong.');
+        const code = err instanceof Error ? err.message : 'Something went wrong.';
+        if (code.includes('INVITE_EXPIRED')) {
+          setMessage('This invite has expired. Please ask the QR owner to send a new one.');
+        } else if (code.includes('INVITE_ALREADY_USED')) {
+          setMessage('This invite has already been used.');
+        } else if (code.includes('OWNER_CANNOT_BE_GUARDIAN')) {
+          setMessage('You cannot be a guardian of your own QR code.');
+        } else {
+          setMessage(code);
+        }
       }
     })();
   }, [token, router]);

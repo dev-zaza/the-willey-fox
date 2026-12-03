@@ -60,15 +60,23 @@ export class ReportsService {
         qrName: qrCodes.name,
         qrLabel: qrCodes.label,
         qrCategory: qrCodes.category,
+        qrUniqueCode: qrCodes.uniqueCode,
+        qrPhotoUrl: qrCodes.photoUrl,
       })
       .from(reports)
       .innerJoin(qrCodes, eq(reports.qrCodeId, qrCodes.id))
       .where(inArray(reports.qrCodeId, uniqueQrIds))
       .orderBy(reports.createdAt);
 
-    return rows.map(({ report, qrName, qrLabel, qrCategory }) => ({
+    return rows.map(({ report, qrName, qrLabel, qrCategory, qrUniqueCode, qrPhotoUrl }) => ({
       ...report,
-      qrCode: { name: qrName, label: qrLabel, category: qrCategory },
+      qrCode: {
+        name: qrName,
+        label: qrLabel,
+        category: qrCategory,
+        uniqueCode: qrUniqueCode,
+        photoUrl: qrPhotoUrl,
+      },
     }));
   }
 

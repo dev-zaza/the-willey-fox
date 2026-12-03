@@ -3,16 +3,19 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2, AlertOctagon, Check, Clock, AlertCircle, Loader2, UserPlus, Sparkles } from 'lucide-react';
-import { emergency, users as usersApi, type EmergencyContactRecord, ApiError } from '@/lib/api';
+import { emergency, families, users as usersApi, type EmergencyContactRecord, ApiError } from '@/lib/api';
 
 interface EmergencyModalProps {
   onClose?: () => void;
+  defaultLocation?: { lat: number; lng: number } | null;
+  onSosTriggered?: (coords?: { lat?: number; lng?: number }) => void;
 }
 
 type AddMode = 'idle' | 'search' | 'results';
 
-export function EmergencyModal(_: EmergencyModalProps) {
+export function EmergencyModal({ defaultLocation, onSosTriggered }: EmergencyModalProps) {
   const [contacts, setContacts] = useState<EmergencyContactRecord[]>([]);
+  const [familyMemberCount, setFamilyMemberCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [addMode, setAddMode] = useState<AddMode>('idle');
@@ -26,9 +29,18 @@ export function EmergencyModal(_: EmergencyModalProps) {
   const [sosResult, setSosResult] = useState<{ notifiedCount: number } | null>(null);
 
   useEffect(() => {
-    emergency
-      .listContacts()
-      .then(setContacts)
+    Promise.all([
+      emergency.listContacts(),
+      families
+        .list()
+        .then((list) => (list[0] ? families.get(list[0].familyId) : null))
+        .catch(() => null),
+    ])
+      .then(([contactList, fam]) => {
+        setContacts(contactList);
+        // Count other family members (excluding self — owner is always 1st member)
+        setFamilyMemberCount(Math.max(0, (fam?.members?.length ?? 0) - 1));
+      })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
@@ -94,14 +106,15 @@ export function EmergencyModal(_: EmergencyModalProps) {
   }
 
   async function triggerSos() {
-    if (!confirm('This will send an SOS alert to all your emergency contacts. Continue?')) return;
+    if (!confirm('This will send an SOS alert to your emergency contacts and family group. Continue?')) return;
     setSosLoading(true);
     setSosResult(null);
+    setError('');
     try {
-      let lat: number | undefined;
-      let lng: number | undefined;
+      let lat: number | undefined = defaultLocation?.lat;
+      let lng: number | undefined = defaultLocation?.lng;
 
-      // Try to get current position
+      // Try to get current position (falls back to map/last known location if available)
       if (navigator.geolocation) {
         await new Promise<void>((resolve) => {
           navigator.geolocation.getCurrentPosition(
@@ -114,6 +127,7 @@ export function EmergencyModal(_: EmergencyModalProps) {
 
       const result = await emergency.triggerSos({ lat, lng });
       setSosResult(result);
+      onSosTriggered?.({ lat, lng });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -123,6 +137,7 @@ export function EmergencyModal(_: EmergencyModalProps) {
 
   const acceptedContacts = contacts.filter((c) => c.status === 'accepted');
   const pendingContacts = contacts.filter((c) => c.status === 'pending');
+  const canSendSos = acceptedContacts.length > 0 || familyMemberCount > 0;
 
   return (
     <div className="p-5 space-y-4">
@@ -140,14 +155,14 @@ export function EmergencyModal(_: EmergencyModalProps) {
         )}
         <button
           onClick={triggerSos}
-          disabled={sosLoading || acceptedContacts.length === 0}
+          disabled={sosLoading || !canSendSos}
           className="bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white font-bold px-8 py-3 rounded-xl text-sm transition-colors flex items-center gap-2"
         >
           {sosLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <AlertOctagon className="w-4 h-4" />}
           Send SOS Alert
         </button>
-        {acceptedContacts.length === 0 && !loading && (
-          <p className="text-xs text-[#9d8c7a] text-center">Add accepted contacts to enable SOS</p>
+        {!canSendSos && !loading && (
+          <p className="text-xs text-[#9d8c7a] text-center">Add an accepted emergency contact or family member to enable SOS</p>
         )}
       </div>
 

@@ -231,6 +231,34 @@ export default function FamilyScreen() {
     }
   }
 
+  async function inviteMemberByEmail(email: string) {
+    if (!activeFamily) return;
+    const trimmed = email.trim();
+    if (!trimmed.includes('@')) {
+      Alert.alert('Invalid email', 'Enter a valid email address to send an invite.');
+      return;
+    }
+    setActionLoading(true);
+    try {
+      const res = await familiesService.addMember(activeFamily.id, { email: trimmed });
+      const detail = await familiesService.get(activeFamily.id);
+      setActiveFamily(detail);
+      setSearchQuery('');
+      setSearchResults([]);
+      setHasSearched(false);
+      setScreen('detail');
+      if (res.invited) {
+        Alert.alert('Invite Sent', `An invite was sent to ${trimmed}. They will join as a guardian once they accept.`);
+      } else {
+        Alert.alert('Guardian Added', `${trimmed} has been added to ${activeFamily.name}.`);
+      }
+    } catch (e: any) {
+      Alert.alert('Error', extractApiErrorMessage(e, 'Failed to invite member'));
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
   async function removeMember(targetUserId: string, name: string) {
     if (!activeFamily) return;
     Alert.alert('Remove Member', `Remove ${name} from ${activeFamily.name}?`, [
@@ -387,9 +415,32 @@ export default function FamilyScreen() {
           )}
 
           {hasSearched && !searching && searchResults.length === 0 && (
-            <Text style={{ color: textMuted(dark), fontSize: 14, textAlign: 'center', paddingVertical: 16 }}>
-              No users found. They must have a TheWileyfox account.
-            </Text>
+            <View style={{ alignItems: 'center', gap: 12, paddingVertical: 16 }}>
+              <Text style={{ color: textMuted(dark), fontSize: 14, textAlign: 'center' }}>
+                No existing account found for “{searchQuery.trim()}”.
+              </Text>
+              {searchQuery.trim().includes('@') && (
+                <TouchableOpacity
+                  onPress={() => inviteMemberByEmail(searchQuery.trim())}
+                  disabled={actionLoading}
+                  style={{
+                    backgroundColor: T.orange,
+                    paddingHorizontal: 18,
+                    paddingVertical: 12,
+                    borderRadius: 12,
+                    opacity: actionLoading ? 0.6 : 1,
+                  }}
+                >
+                  {actionLoading ? (
+                    <ActivityIndicator color="#fff" size="small" />
+                  ) : (
+                    <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>
+                      Send Invite Link to {searchQuery.trim()}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              )}
+            </View>
           )}
         </View>
       </KeyboardAvoidingView>
@@ -516,6 +567,56 @@ export default function FamilyScreen() {
                 );
               })}
             </View>
+
+            {/* Pending Invites */}
+            {(activeFamily.pendingInvites?.length ?? 0) > 0 && (
+              <>
+                <SectionTitle label={`Pending Invites · ${activeFamily.pendingInvites!.length}`} dark={dark} />
+                <View style={{
+                  marginHorizontal: 16,
+                  backgroundColor: cardBg(dark),
+                  borderWidth: 1, borderColor: border(dark),
+                  borderRadius: 14, overflow: 'hidden',
+                }}>
+                  {activeFamily.pendingInvites!.map((inv, i) => (
+                    <View
+                      key={inv.id}
+                      style={{
+                        flexDirection: 'row', alignItems: 'center',
+                        paddingHorizontal: 16, paddingVertical: 12, gap: 12,
+                        borderBottomWidth: i < activeFamily.pendingInvites!.length - 1 ? 1 : 0,
+                        borderBottomColor: border(dark),
+                      }}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '600', color: textPrimary(dark) }} numberOfLines={1}>
+                          {inv.email}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: textMuted(dark) }}>
+                          Pending · expires {new Date(inv.expiresAt).toLocaleDateString('en-GB')}
+                        </Text>
+                      </View>
+                      {isOwner && (
+                        <TouchableOpacity
+                          onPress={async () => {
+                            try {
+                              await familiesService.cancelInvite(activeFamily.id, inv.id);
+                              const detail = await familiesService.get(activeFamily.id);
+                              setActiveFamily(detail);
+                            } catch (e: any) {
+                              Alert.alert('Error', extractApiErrorMessage(e, 'Failed to cancel invite'));
+                            }
+                          }}
+                          style={{ padding: 6 }}
+                        >
+                          <Ionicons name="close-circle" size={20} color={T.red} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))}
+                </View>
+              </>
+            )}
 
             {/* Shared QR Codes */}
             <SectionTitle label={`Shared Tags · ${activeFamily.qrCodes.length}`} dark={dark} />

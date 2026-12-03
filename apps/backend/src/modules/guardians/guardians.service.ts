@@ -369,7 +369,7 @@ export class GuardiansService {
       expiresAt,
     );
 
-    return { inviteId: invite.id, email: invite.email, expiresAt: invite.expiresAt, invited: true };
+    return { inviteId: invite.id, email: invite.email, expiresAt: invite.expiresAt, acceptUrl, invited: true };
   }
 
   async acceptInvite(token: string, acceptingUserId: string) {

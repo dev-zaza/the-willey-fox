@@ -361,7 +361,7 @@ interface MapInnerProps {
   center?: LatLng;
   zoom?: number;
   userLocation?: LatLng | null;
-  sosBeacons?: Array<{ id: string; lat: number; lng: number; message?: string | null }>;
+  sosBeacons?: Array<{ id: string; lat: number; lng: number; message?: string | null; senderName?: string | null }>;
   missingAlerts?: Array<{
     id: string;
     lat: number;
@@ -452,11 +452,14 @@ export function MapInner({
           <Circle
             key={`sos-${sos.id}`}
             center={[sos.lat, sos.lng]}
-            radius={80}
-            pathOptions={{ color: '#D7263D', fillColor: '#D7263D', fillOpacity: 0.45, weight: 2 }}
+            radius={120}
+            pathOptions={{ color: '#D7263D', fillColor: '#D7263D', fillOpacity: 0.45, weight: 3 }}
             eventHandlers={{ click: () => onSosClick?.(sos.id) }}
           >
-            <Tooltip sticky>SOS nearby{sos.message ? ` — ${sos.message}` : ''}</Tooltip>
+            <Tooltip sticky>
+              SOS{sos.senderName ? ` — ${sos.senderName}` : ' nearby'}
+              {sos.message ? `: ${sos.message}` : ''}
+            </Tooltip>
           </Circle>
         ))}
 

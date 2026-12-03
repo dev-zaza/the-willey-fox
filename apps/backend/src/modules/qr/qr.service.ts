@@ -16,7 +16,7 @@ import { TIER_LIMITS, isProTier } from '@safetag/shared';
 import { CreateQrDto, UpdateQrDto, ClaimQrDto, BulkCreateQrDto } from './dto';
 import { SetQrThemeDto } from './dto/set-qr-theme.dto';
 import { SettingsService } from '../settings/settings.service';
-import { CloudinaryService } from '../users/cloudinary.service';
+import { R2StorageService } from '../users/r2-storage.service';
 
 const nanoid = customAlphabet('23456789ABCDEFGHJKLMNPQRSTUVWXYZ', 8);
 
@@ -26,7 +26,7 @@ export class QrService {
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     private readonly configService: ConfigService,
     private readonly settingsService: SettingsService,
-    private readonly cloudinaryService: CloudinaryService,
+    private readonly r2StorageService: R2StorageService,
   ) {}
 
   /**
@@ -223,7 +223,7 @@ export class QrService {
       .limit(1);
     if (!qr) throw new NotFoundException('QR_NOT_FOUND');
 
-    const photoUrl = await this.cloudinaryService.uploadQrPhoto(buffer, id);
+    const photoUrl = await this.r2StorageService.uploadQrPhoto(buffer, id);
     await this.db
       .update(qrCodes)
       .set({ photoUrl, updatedAt: new Date() })

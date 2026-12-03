@@ -7,6 +7,10 @@ import { IngestionProcessor } from './processors/ingestion.processor';
 import { ScheduleIngestionJob } from './jobs/schedule-ingestion';
 import { PinAggregationJob } from './jobs/pin-aggregation.job';
 
+// Static pre-built crime layers (WF-mapping sync)
+import { AreaLayerController } from './area-layers/area-layer.controller';
+import { AreaLayerService, AREA_LAYER_DIR, DEFAULT_AREA_LAYER_DIR } from './area-layers/area-layer.service';
+
 // Scoring
 import { ZoneScorer } from './scoring/zone-scorer';
 import { H3Scorer } from './scoring/h3-scorer';
@@ -42,10 +46,12 @@ import { ScoreH3Job } from './jobs/score-h3.job';
     BullModule.registerQueue({ name: INGESTION_QUEUE }),
     ScheduleModule.forRoot(),
   ],
-  controllers: [SafetyEngineController],
+  controllers: [SafetyEngineController, AreaLayerController],
   providers: [
     // Core
     SafetyEngineService,
+    AreaLayerService,
+    { provide: AREA_LAYER_DIR, useValue: DEFAULT_AREA_LAYER_DIR },
     IngestionProcessor,
     ScheduleIngestionJob,
     PinAggregationJob,
@@ -80,6 +86,6 @@ import { ScoreH3Job } from './jobs/score-h3.job';
     IngestAcledJob,
     ScoreH3Job,
   ],
-  exports: [SafetyEngineService, ZoneScorer, H3Scorer],
+  exports: [SafetyEngineService, AreaLayerService, ZoneScorer, H3Scorer],
 })
 export class SafetyEngineModule {}

@@ -410,7 +410,13 @@ export interface Report {
   broadcastExtendCount?: number;
   createdAt: string;
   responses?: ReportResponse[];
-  qrCode?: { name?: string | null; label?: string | null; category?: string | null };
+  qrCode?: {
+    name?: string | null;
+    label?: string | null;
+    category?: string | null;
+    uniqueCode?: string | null;
+    photoUrl?: string | null;
+  };
 }
 
 export interface ReportResponse {
@@ -594,7 +600,7 @@ export const guardians = {
   remove: (qrCodeId: string, userId: string) =>
     request<void>(`/qr-codes/${qrCodeId}/guardians/${userId}`, { method: 'DELETE' }),
   inviteByEmail: (qrCodeId: string, email: string) =>
-    request<{ invited: boolean; email?: string; mapping?: Guardian }>(`/qr-codes/${qrCodeId}/guardians/invite`, {
+    request<{ invited: boolean; email?: string; acceptUrl?: string; mapping?: Guardian }>(`/qr-codes/${qrCodeId}/guardians/invite`, {
       method: 'POST',
       body: JSON.stringify({ email }),
     }),
@@ -709,7 +715,7 @@ export interface EmergencyContactRecord {
   acceptedAt?: string;
   createdAt: string;
   isRequester: boolean;
-  isPrimary?: boolean;
+  isPrimarySos?: boolean;
   contact: {
     id: string;
     firstName: string;
@@ -722,6 +728,7 @@ export interface EmergencyContactRecord {
 export interface SosAlert {
   id: string;
   userId: string;
+  senderName?: string | null;
   lat?: string;
   lng?: string;
   locationAddress?: string;
@@ -1546,6 +1553,7 @@ export interface FamilyPendingInvite {
   status: string;
   expiresAt: string;
   createdAt: string;
+  acceptUrl?: string;
 }
 
 export interface FamilyGroup {
@@ -1569,10 +1577,12 @@ export const families = {
   rename: (familyId: string, name: string) =>
     request<FamilyGroup>(`/families/${familyId}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   addMember: (familyId: string, payload: { userId?: string; email?: string }) =>
-    request<{ invited?: boolean; added?: boolean; email?: string } & Partial<FamilyMember>>(
+    request<{ invited?: boolean; added?: boolean; email?: string; acceptUrl?: string } & Partial<FamilyMember>>(
       `/families/${familyId}/members`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+  cancelInvite: (familyId: string, inviteId: string) =>
+    request<{ success: boolean }>(`/families/${familyId}/invites/${inviteId}`, { method: 'DELETE' }),
   acceptInvite: (token: string) =>
     request<{ familyId: string; success: boolean }>('/families/invite/accept', {
       method: 'POST',

@@ -27,12 +27,22 @@ export interface FamilyQr {
   isLost: boolean;
 }
 
+export interface FamilyPendingInvite {
+  id: string;
+  email: string;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+  acceptUrl?: string;
+}
+
 export interface FamilyDetail {
   id: string;
   name: string;
   ownerId: string;
   members: FamilyMember[];
   qrCodes: FamilyQr[];
+  pendingInvites?: FamilyPendingInvite[];
 }
 
 export const familiesService = {
@@ -51,8 +61,19 @@ export const familiesService = {
     return data;
   },
 
-  addMember: async (familyId: string, payload: { userId?: string; email?: string }): Promise<void> => {
-    await apiClient.post(`/families/${familyId}/members`, payload);
+  addMember: async (
+    familyId: string,
+    payload: { userId?: string; email?: string },
+  ): Promise<{ invited?: boolean; added?: boolean; email?: string; acceptUrl?: string }> => {
+    const { data } = await apiClient.post<{ invited?: boolean; added?: boolean; email?: string; acceptUrl?: string }>(
+      `/families/${familyId}/members`,
+      payload,
+    );
+    return data ?? {};
+  },
+
+  cancelInvite: async (familyId: string, inviteId: string): Promise<void> => {
+    await apiClient.delete(`/families/${familyId}/invites/${inviteId}`);
   },
 
   removeMember: async (familyId: string, targetUserId: string): Promise<void> => {

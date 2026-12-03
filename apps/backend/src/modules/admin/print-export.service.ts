@@ -7,48 +7,55 @@ import puppeteer, { Browser } from 'puppeteer';
 import { DRIZZLE } from '../../database/database.module';
 import type { DrizzleDB } from '../../database/database.module';
 import { qrBatches, qrCodes } from '../../database/schema';
+import {
+  applyQrImage,
+  buildPrintHtml,
+  qrPngPixels,
+  qrSlotMillimetres,
+  readQrSlot,
+  readSvgSizeMm,
+  type PrintPage,
+} from './print-svg.util';
 
 // ── Format definitions ──────────────────────────────────────────────────────
-// Each entry maps to a print-ready SVG under src/assets/print-svg. Page size
-// (trim + 3mm bleed) is baked into each SVG's own width/height — no separate
-// mm bookkeeping needed here.
+// Each entry maps to a product SVG under src/assets/print-svg. Page size is the
+// root width/height in millimetres (trim size; these files do not include bleed).
+// Luggage tag front is drawn at 54×100 mm; the reverse write-on face is 54×90 mm.
 
 export const PRINT_FORMATS = {
   'name-tag-emergency': {
     label: 'Name Tag (Emergency)',
-    front: '01_name-tag_emergency_64x30.svg',
+    front: 'nametag-emergency-64x30.svg',
   },
   'name-tag-square': {
     label: 'Name Tag (Square)',
-    front: '02_name-tag_square_45x45.svg',
+    front: 'nametag-square-45x45.svg',
   },
   'item-sticker': {
     label: 'Item Sticker',
-    front: '03_item-sticker_50x25.svg',
+    front: 'item-sticker-50x25.svg',
   },
   'item-mini': {
     label: 'Item Mini',
-    front: '04_item-mini_30x30.svg',
+    front: 'item-mini-30x30.svg',
   },
   'luggage-tag': {
     label: 'Luggage Tag',
-    front: '06_luggage-tag_front_writeon_54x90.svg',
-    reverse: '06_luggage-tag_reverse_writeon_54x90.svg',
-    wMm: 54,
-    hMm: 90,
+    front: 'luggage-tag-front-54x90.svg',
+    reverse: 'luggage-tag-reverse-54x90.svg',
   },
   'keyring': {
     label: 'Keyring',
-    front: '07_keyring_front_fox_38.svg',
-    reverse: '08_keyring_reverse_qr_38.svg',
+    front: 'keyring-front-38.svg',
+    reverse: 'keyring-reverse-38.svg',
   },
   'wristband-medical': {
     label: 'Wristband (Medical)',
-    front: '09_wristband_medical_250x25.svg',
+    front: 'wristband-medical-250x25.svg',
   },
   'wristband-event': {
     label: 'Wristband (Event / Kids)',
-    front: '10_wristband_event-kids_250x25.svg',
+    front: 'wristband-kids-event-250x25.svg',
   },
   'luggage-bar': {
     label: 'Luggage Bar',
@@ -87,28 +94,17 @@ function loadTemplate(fileName: string): string {
 }
 
 /**
- * Injects a real QR PNG into the dashed placeholder box of a print-svg template,
- * plus the human-readable uniqueCode under the QR for camera-fail fallback entry.
- * Templates without a placeholder (e.g. text-only reverse sides) render unchanged.
+ * Injects a real QR PNG into the product placeholder.
+ * Faces without a placeholder (keyring front, luggage reverse) render unchanged.
+ * Page size comes from the SVG's own millimetre width and height.
  */
 async function renderSvgWithQr(
   fileName: string,
   scanUrl: string | null,
-  overrideDims?: { wMm: number; hMm: number },
-  uniqueCode?: string,
-): Promise<{ svg: string; wMm: number; hMm: number }> {
+): Promise<PrintPage> {
   let svg = loadTemplate(fileName);
-
-  const dims = svg.match(/width="([\d.]+)mm" height="([\d.]+)mm"/);
-  let wMm: number;
-  let hMm: number;
-  if (dims) {
-    wMm = Number(dims[1]);
-    hMm = Number(dims[2]);
-  } else if (overrideDims) {
-    wMm = overrideDims.wMm;
-    hMm = overrideDims.hMm;
-  } else {
+  const size = readSvgSizeMm(svg);
+  if (!size) {
     throw new Error(`${fileName}: missing mm width/height on root <svg>`);
   }
 
@@ -119,44 +115,53 @@ async function renderSvgWithQr(
       .split('xlink:href="fox-cutout.png"').join(`xlink:href="data:image/png;base64,${foxB64}"`);
   }
 
-  if (scanUrl) {
-    const boxMatch = svg.match(
-      /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"[^>]*stroke-dasharray[^>]*>/,
-    );
-    if (boxMatch) {
-      const [, bx, by, bw, bh] = boxMatch.map(Number);
-      const qrBuf = await QRCode.toBuffer(scanUrl, {
-        type: 'png',
-        width: 1024,
-        margin: 1,
-        errorCorrectionLevel: 'H',
-        color: { dark: '#1a1a1a', light: '#ffffff' },
-      });
-      const qrB64 = qrBuf.toString('base64');
-      const code = uniqueCode ?? scanUrl.match(/\/q\/([A-Z0-9]+)/i)?.[1]?.toUpperCase() ?? '';
-      const fontSize = Math.max(2.2, Math.min(bw * 0.18, 4.2));
-      const codeY = by + bh + fontSize + 0.8;
-      const codeText = code
-        ? `<text x="${bx + bw / 2}" y="${codeY}" text-anchor="middle" font-family="Spline Sans Mono, ui-monospace, monospace" font-size="${fontSize}" font-weight="600" fill="#1a1a1a" letter-spacing="0.08em">${code}</text>`
-        : '';
-      // Short scan hint when the template has no instruction copy near the QR
-      const hintSize = Math.max(1.6, Math.min(bw * 0.11, 2.8));
-      const hintY = codeY + (code ? hintSize + 0.6 : 0);
-      const hasScanCopy = /SCAN|IF FOUND|lost/i.test(svg);
-      const hintText =
-        !hasScanCopy && bw >= 12
-          ? `<text x="${bx + bw / 2}" y="${hintY}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="${hintSize}" fill="#444444">Scan if found · private</text>`
-          : '';
-      svg = svg.replace(
-        /<rect [^>]*stroke-dasharray[^>]*>/,
-        `<image href="data:image/png;base64,${qrB64}" xlink:href="data:image/png;base64,${qrB64}" x="${bx}" y="${by}" width="${bw}" height="${bh}"></image>${codeText}${hintText}`,
-      );
-      svg = svg.replace(/<text[^>]*>QR<\/text>/, '');
-      svg = svg.replace(/<text[^>]*>PLACE<\/text>/, '');
-    }
+  const slot = scanUrl ? readQrSlot(svg) : null;
+  if (scanUrl && slot) {
+    const qrMm = qrSlotMillimetres(svg, slot);
+    const qrBuf = await QRCode.toBuffer(scanUrl, {
+      type: 'png',
+      width: qrPngPixels(qrMm),
+      margin: 1,
+      errorCorrectionLevel: 'H',
+      color: { dark: slot.dark, light: '#ffffff' },
+    });
+    svg = applyQrImage(svg, `data:image/png;base64,${qrBuf.toString('base64')}`);
   }
 
-  return { svg, wMm, hMm };
+  return { svg, wMm: size.wMm, hMm: size.hMm };
+}
+
+/** One sample of a format: front, plus reverse when that product has one. */
+export async function renderFormatPages(
+  formatKey: PrintFormatKey,
+  scanUrl: string,
+): Promise<PrintPage[]> {
+  const fmt = PRINT_FORMATS[formatKey];
+  const pages = [await renderSvgWithQr(fmt.front, scanUrl)];
+  if ('reverse' in fmt && fmt.reverse) {
+    pages.push(await renderSvgWithQr(fmt.reverse, scanUrl));
+  }
+  return pages;
+}
+
+export async function pagesToPdfBuffer(browser: Browser, pages: PrintPage[]): Promise<Buffer> {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(buildPrintHtml(pages), { waitUntil: 'load' });
+    await page.evaluateHandle('document.fonts.ready');
+    const first = pages[0];
+    return Buffer.from(
+      await page.pdf({
+        preferCSSPageSize: true,
+        width: `${first.wMm}mm`,
+        height: `${first.hMm}mm`,
+        printBackground: true,
+        margin: { top: 0, right: 0, bottom: 0, left: 0 },
+      }),
+    );
+  } finally {
+    await page.close();
+  }
 }
 
 // ── Service ─────────────────────────────────────────────────────────────────
@@ -210,65 +215,21 @@ export class PrintExportService implements OnModuleDestroy {
 
     if (codes.length === 0) throw new NotFoundException('Batch has no codes');
 
-    const fmt = PRINT_FORMATS[formatKey];
-    if (!fmt) throw new NotFoundException(`Unknown print format: ${formatKey}`);
+    if (!PRINT_FORMATS[formatKey]) {
+      throw new NotFoundException(`Unknown print format: ${formatKey}`);
+    }
 
-    // Front/reverse of a given format share identical trim+bleed dimensions,
-    // so every page in this export uses one fixed page size — safe to render
-    // the whole batch as a single HTML doc with page-break-after per tag.
-    const pages: string[] = [];
-    let wMm = 0;
-    let hMm = 0;
-    let pageIndex = 0;
-
-    // Every template reuses the same clipPath id="clip" — fine standalone, but
-    // HTML doesn't scope SVG ids per element, so batching pages needs unique ids.
-    const uniqueClipId = (svg: string, idx: number) =>
-      svg.split('id="clip"').join(`id="clip-${idx}"`).split('url(#clip)').join(`url(#clip-${idx})`);
+    // Each face keeps the millimetre size written on its own SVG. Luggage front
+    // (54×100) and reverse (54×90) are not the same page, so the PDF uses a
+    // named @page rule per sheet.
+    const pages: PrintPage[] = [];
 
     for (const { uniqueCode } of codes) {
-      const scanUrl = `${publicBaseUrl}/q/${uniqueCode}`;
-      const fmtDims = 'wMm' in fmt ? { wMm: (fmt as any).wMm, hMm: (fmt as any).hMm } : undefined;
-
-      const front = await renderSvgWithQr(fmt.front, scanUrl, fmtDims, uniqueCode);
-      wMm = front.wMm;
-      hMm = front.hMm;
-      pages.push(uniqueClipId(front.svg, pageIndex++));
-
-      if ('reverse' in fmt && fmt.reverse) {
-        const reverse = await renderSvgWithQr(fmt.reverse, scanUrl, fmtDims, uniqueCode);
-        pages.push(uniqueClipId(reverse.svg, pageIndex++));
-      }
+      const faces = await renderFormatPages(formatKey, `${publicBaseUrl}/q/${uniqueCode}`);
+      pages.push(...faces);
     }
 
     const browser = await this.getBrowser();
-    const page = await browser.newPage();
-    try {
-      const html = `<!doctype html><html><head><meta charset="utf-8">
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap');
-  * { margin:0; padding:0; }
-  @page { size: ${wMm}mm ${hMm}mm; margin: 0; }
-  html,body { width:${wMm}mm; }
-  .tag-page { width:${wMm}mm; height:${hMm}mm; page-break-after: always; overflow: hidden; }
-  .tag-page:last-child { page-break-after: auto; }
-  .tag-page svg { display:block; width:${wMm}mm; height:${hMm}mm; }
-</style></head>
-<body>${pages.map((svg) => `<div class="tag-page">${svg}</div>`).join('')}</body></html>`;
-
-      await page.setContent(html, { waitUntil: 'load' });
-      await page.evaluateHandle('document.fonts.ready');
-
-      return Buffer.from(
-        await page.pdf({
-          width: `${wMm}mm`,
-          height: `${hMm}mm`,
-          printBackground: true,
-          margin: { top: 0, right: 0, bottom: 0, left: 0 },
-        }),
-      );
-    } finally {
-      await page.close();
-    }
+    return pagesToPdfBuffer(browser, pages);
   }
 }

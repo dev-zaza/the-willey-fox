@@ -30,6 +30,9 @@ export interface SosAlert {
 
 export interface ActiveSosNear {
   id: string;
+  userId?: string;
+  senderName?: string | null;
+  message?: string | null;
   lat: string;
   lng: string;
   createdAt: string;

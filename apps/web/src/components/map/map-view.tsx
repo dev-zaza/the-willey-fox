@@ -32,7 +32,7 @@ interface MapViewProps {
   center?: LatLng;
   zoom?: number;
   userLocation?: LatLng | null;
-  sosBeacons?: Array<{ id: string; lat: number; lng: number; message?: string | null }>;
+  sosBeacons?: Array<{ id: string; lat: number; lng: number; message?: string | null; senderName?: string | null }>;
   missingAlerts?: Array<{
     id: string;
     lat: number;

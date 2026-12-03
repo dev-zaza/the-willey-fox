@@ -57,7 +57,7 @@ export default function ProfilePage() {
     emergency
       .listContacts()
       .then((contacts) => {
-        const primary = contacts.find((c) => c.isPrimary && c.status === 'accepted' && c.contact);
+        const primary = contacts.find((c) => c.isPrimarySos && c.status === 'accepted' && c.contact);
         if (primary?.contact) {
           setSosName(`${primary.contact.firstName} ${primary.contact.lastName}`);
         }

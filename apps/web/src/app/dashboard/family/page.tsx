@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
+  Copy,
   Pencil,
   PawPrint,
   Plus,
@@ -50,6 +52,8 @@ export default function FamilyPage() {
   const [memberEmail, setMemberEmail] = useState('');
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState('');
+  const [inviteSuccess, setInviteSuccess] = useState<{ text: string; acceptUrl?: string } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetRelationship, setSheetRelationship] = useState('');
   const [sheetCategory, setSheetCategory] = useState<FamilyProfileCategory>('person');
@@ -166,20 +170,45 @@ export default function FamilyPage() {
     if (!selectedId || !memberEmail.trim()) return;
     setInviting(true);
     setInviteError('');
+    setInviteSuccess(null);
     try {
       const result = await families.addMember(selectedId, { email: memberEmail.trim() });
       setMemberEmail('');
       await openFamily(selectedId);
       if (result.invited) {
-        setInviteError('');
-        alert('Invite email sent. They can join once they accept the link.');
+        setInviteSuccess({
+          text: `Invite sent to ${result.email ?? 'member'}. You can also share the join link directly below.`,
+          acceptUrl: result.acceptUrl,
+        });
       } else if (result.added) {
-        alert('Member added and notified by email.');
+        setInviteSuccess({
+          text: 'Member added as a family guardian and notified by email.',
+        });
       }
     } catch (e: unknown) {
       setInviteError(e instanceof Error ? e.message : 'Failed to invite member');
     } finally {
       setInviting(false);
+    }
+  }
+
+  async function copyLink(id: string, url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
+    } catch {
+      window.prompt('Copy invite link:', url);
+    }
+  }
+
+  async function cancelInvite(inviteId: string) {
+    if (!selectedId) return;
+    try {
+      await families.cancelInvite(selectedId, inviteId);
+      await openFamily(selectedId);
+    } catch (e: unknown) {
+      setInviteError(e instanceof Error ? e.message : 'Failed to cancel invite');
     }
   }
 
@@ -305,10 +334,10 @@ export default function FamilyPage() {
             <>
               <section>
                 <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-[#7a6957]">
-                  People with accounts · {detail.members.length}
+                  Adults &amp; Guardians · {detail.members.length}
                 </p>
                 <p className="mb-3 px-1 text-xs leading-5 text-[#7a6957]">
-                  Invite adults by email — they get a join link even if they don&apos;t have an account yet. Kids don&apos;t need email — add them as QR profiles below.
+                  Invite adult guardians by email — existing accounts are linked immediately; new emails get a join link. Kids don&apos;t need email — add them as QR profiles below.
                 </p>
                 <div className="overflow-hidden rounded-2xl border border-surface-border bg-surface-card">
                   {detail.members.map((m, i) => {
@@ -375,6 +404,21 @@ export default function FamilyPage() {
                       </button>
                     </div>
                     {inviteError && <p className="text-xs text-red-600">{inviteError}</p>}
+                    {inviteSuccess && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800">
+                        <span>{inviteSuccess.text}</span>
+                        {inviteSuccess.acceptUrl && (
+                          <button
+                            type="button"
+                            onClick={() => void copyLink('latest', inviteSuccess.acceptUrl!)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-green-700 border border-green-200 hover:bg-green-100"
+                          >
+                            {copiedId === 'latest' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                            {copiedId === 'latest' ? 'Copied' : 'Copy invite link'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -383,10 +427,33 @@ export default function FamilyPage() {
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a6957]">
                       Pending invites
                     </p>
-                    <ul className="mt-2 space-y-1">
+                    <ul className="mt-2 space-y-2">
                       {detail.pendingInvites!.map((inv) => (
-                        <li key={inv.id} className="text-xs text-[#5C5245]">
-                          {inv.email} · expires {new Date(inv.expiresAt).toLocaleDateString('en-GB')}
+                        <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C5245]">
+                          <span>
+                            {inv.email} · expires {new Date(inv.expiresAt).toLocaleDateString('en-GB')}
+                          </span>
+                          {isOwner && (
+                            <div className="flex items-center gap-2">
+                              {inv.acceptUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => void copyLink(inv.id, inv.acceptUrl!)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E3D8C6] bg-white px-2 py-1 font-semibold text-[#5C5245] hover:bg-black/5"
+                                >
+                                  {copiedId === inv.id ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3" />}
+                                  {copiedId === inv.id ? 'Copied' : 'Copy link'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void cancelInvite(inv.id)}
+                                className="font-semibold text-red-600 hover:underline"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          )}
                         </li>
                       ))}
                     </ul>

@@ -112,10 +112,11 @@ export class FamiliesService {
       .from(qrCodes)
       .where(eq(qrCodes.familyId, familyId));
 
-    const pendingInvites = await this.db
+    const rawPendingInvites = await this.db
       .select({
         id: familyInvites.id,
         email: familyInvites.email,
+        token: familyInvites.token,
         status: familyInvites.status,
         expiresAt: familyInvites.expiresAt,
         createdAt: familyInvites.createdAt,
@@ -124,6 +125,13 @@ export class FamiliesService {
       .where(
         and(eq(familyInvites.familyId, familyId), eq(familyInvites.status, 'pending')),
       );
+
+    const appUrl = this.configService.get<string>('PUBLIC_BASE_URL', 'http://localhost:3001');
+    const isOwner = family.ownerId === userId;
+    const pendingInvites = rawPendingInvites.map(({ token, ...inv }) => ({
+      ...inv,
+      ...(isOwner && token ? { acceptUrl: `${appUrl}/family/accept?token=${token}` } : {}),
+    }));
 
     return { ...family, members, qrCodes: qrList, pendingInvites };
   }
@@ -155,7 +163,7 @@ export class FamiliesService {
       .values({ familyId, userId: targetUserId, role: 'member' })
       .returning();
 
-    await this.syncGuardianMappingsForMember(familyId, targetUserId);
+    await this.syncGuardianMappingsForMember(familyId, targetUserId, requesterId);
     return member;
   }
 
@@ -253,6 +261,7 @@ export class FamiliesService {
       inviteId: invite.id,
       email: invite.email,
       expiresAt: invite.expiresAt,
+      acceptUrl,
       invited: true,
       added: false,
     };
@@ -303,7 +312,7 @@ export class FamiliesService {
         userId: acceptingUserId,
         role: invite.role || 'member',
       });
-      await this.syncGuardianMappingsForMember(invite.familyId, acceptingUserId);
+      await this.syncGuardianMappingsForMember(invite.familyId, acceptingUserId, invite.invitedByUserId);
     }
 
     await this.db
@@ -410,7 +419,24 @@ export class FamiliesService {
     await this.db.delete(familyGroups).where(eq(familyGroups.id, familyId));
   }
 
-  private async syncGuardianMappingsForMember(familyId: string, userId: string) {
+  async cancelInvite(familyId: string, requesterId: string, inviteId: string) {
+    await this.assertOwner(familyId, requesterId);
+
+    const [deleted] = await this.db
+      .delete(familyInvites)
+      .where(and(eq(familyInvites.id, inviteId), eq(familyInvites.familyId, familyId)))
+      .returning({ id: familyInvites.id });
+
+    if (!deleted) {
+      throw new NotFoundException('INVITE_NOT_FOUND');
+    }
+  }
+
+  private async syncGuardianMappingsForMember(
+    familyId: string,
+    userId: string,
+    addedByUserId: string = userId,
+  ) {
     const familyQrCodes = await this.db
       .select({ id: qrCodes.id })
       .from(qrCodes)
@@ -418,7 +444,7 @@ export class FamiliesService {
 
     for (const qr of familyQrCodes) {
       const [exists] = await this.db
-        .select({ id: guardianMappings.id })
+        .select({ id: guardianMappings.id, status: guardianMappings.status })
         .from(guardianMappings)
         .where(
           and(
@@ -432,9 +458,14 @@ export class FamiliesService {
         await this.db.insert(guardianMappings).values({
           qrCodeId: qr.id,
           userId,
-          addedBy: userId,
+          addedBy: addedByUserId,
           status: 'active',
         });
+      } else if (exists.status !== 'active') {
+        await this.db
+          .update(guardianMappings)
+          .set({ status: 'active', addedBy: addedByUserId, updatedAt: new Date() })
+          .where(eq(guardianMappings.id, exists.id));
       }
     }
   }
@@ -455,7 +486,7 @@ export class FamiliesService {
       if (family && member.userId === family.ownerId) continue;
 
       const [exists] = await this.db
-        .select({ id: guardianMappings.id })
+        .select({ id: guardianMappings.id, status: guardianMappings.status })
         .from(guardianMappings)
         .where(
           and(
@@ -472,6 +503,11 @@ export class FamiliesService {
           addedBy: family?.ownerId ?? member.userId,
           status: 'active',
         });
+      } else if (exists.status !== 'active') {
+        await this.db
+          .update(guardianMappings)
+          .set({ status: 'active', addedBy: family?.ownerId ?? member.userId, updatedAt: new Date() })
+          .where(eq(guardianMappings.id, exists.id));
       }
     }
   }

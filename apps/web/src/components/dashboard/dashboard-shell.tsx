@@ -20,6 +20,7 @@ const FULL_BLEED = [
   '/dashboard/spots',
   '/dashboard/profile',
   '/dashboard/family',
+  '/dashboard/emergency',
 ];
 
 const PAGE_TITLES: Record<string, string> = {
@@ -31,6 +32,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/dashboard/places': 'Places',
   '/dashboard/messages': 'Inbox',
   '/dashboard/family': 'Family',
+  '/dashboard/emergency': 'Emergency',
   '/dashboard/notifications': 'Alerts',
   '/dashboard/subscription': 'Plan',
   '/dashboard/settings': 'Settings',
@@ -87,16 +89,16 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           isMap
             ? undefined
             : [
+                'w-full min-w-0 overflow-x-hidden',
                 isDesktop ? 'lg:pl-[var(--desktop-rail)]' : '',
                 !isDesktop ? 'pb-24' : '',
-                'min-w-0 overflow-x-hidden',
               ]
                 .filter(Boolean)
                 .join(' ')
         }
       >
         {!isDesktop && !isMap ? <MobilePageHeader title={titleFor(pathname)} /> : null}
-        {isMap ? children : fullBleed ? children : <div className="lg:mx-auto lg:max-w-4xl">{children}</div>}
+        {isMap ? children : fullBleed ? children : <div className="w-full lg:mx-auto lg:max-w-4xl">{children}</div>}
       </div>
 
       {!isDesktop && !isMap ? <MobileDashboardDock unreadCount={unreadCount} /> : null}

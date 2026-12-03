@@ -565,7 +565,29 @@ export class EmergencyService {
         .limit(1);
 
       if (!contact) {
-        throw new ForbiddenException('Not authorized to acknowledge this SOS alert');
+        // Also allow shared family group members to acknowledge
+        const alertFamilies = await this.db
+          .select({ familyId: familyMembers.familyId })
+          .from(familyMembers)
+          .where(eq(familyMembers.userId, alert.userId));
+        const familyIds = alertFamilies.map((f) => f.familyId);
+        let sharedFamilyMember = false;
+        if (familyIds.length > 0) {
+          const [famMember] = await this.db
+            .select({ id: familyMembers.id })
+            .from(familyMembers)
+            .where(
+              and(
+                inArray(familyMembers.familyId, familyIds),
+                eq(familyMembers.userId, userId),
+              ),
+            )
+            .limit(1);
+          sharedFamilyMember = Boolean(famMember);
+        }
+        if (!sharedFamilyMember) {
+          throw new ForbiddenException('Not authorized to acknowledge this SOS alert');
+        }
       }
     }
 
@@ -586,7 +608,34 @@ export class EmergencyService {
       .orderBy(sosAlerts.createdAt);
   }
 
-  async getActiveSosNear(lat: number, lng: number, radiusMetres = 2000) {
+  async getActiveSosNear(lat: number, lng: number, radiusMetres = 2000, viewerUserId?: string) {
+    const distanceExpr = sql`(6371000 * acos(
+      GREATEST(-1, LEAST(1, cos(radians(${lat})) * cos(radians(CAST(sa.lat AS float))) *
+      cos(radians(CAST(sa.lng AS float)) - radians(${lng})) +
+      sin(radians(${lat})) * sin(radians(CAST(sa.lat AS float)))))
+    ))`;
+
+    const visibilityClause = viewerUserId
+      ? sql`(
+          ${distanceExpr} <= ${radiusMetres}
+          OR sa.user_id = ${viewerUserId}
+          OR EXISTS (
+            SELECT 1 FROM emergency_contacts ec
+            WHERE ec.status = 'accepted'
+              AND (
+                (ec.user_id = ${viewerUserId} AND ec.contact_user_id = sa.user_id)
+                OR (ec.contact_user_id = ${viewerUserId} AND ec.user_id = sa.user_id)
+              )
+          )
+          OR EXISTS (
+            SELECT 1 FROM family_members fm1
+            INNER JOIN family_members fm2 ON fm1.family_id = fm2.family_id
+            WHERE fm1.user_id = ${viewerUserId}
+              AND fm2.user_id = sa.user_id
+          )
+        )`
+      : sql`${distanceExpr} <= ${radiusMetres}`;
+
     const results = await this.db.execute(sql`
       SELECT
         sa.id,
@@ -597,21 +646,15 @@ export class EmergencyService {
         sa.message,
         sa.is_acknowledged AS "isAcknowledged",
         sa.created_at AS "createdAt",
-        (6371000 * acos(
-          LEAST(1, cos(radians(${lat})) * cos(radians(CAST(sa.lat AS float))) *
-          cos(radians(CAST(sa.lng AS float)) - radians(${lng})) +
-          sin(radians(${lat})) * sin(radians(CAST(sa.lat AS float))))
-        )) AS distance_metres
+        NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), '') AS "senderName",
+        ${distanceExpr} AS "distanceMetres"
       FROM sos_alerts sa
+      LEFT JOIN users u ON u.id = sa.user_id
       WHERE sa.is_acknowledged = false
         AND sa.created_at >= NOW() - INTERVAL '24 hours'
         AND sa.lat IS NOT NULL
         AND sa.lng IS NOT NULL
-        AND (6371000 * acos(
-          LEAST(1, cos(radians(${lat})) * cos(radians(CAST(sa.lat AS float))) *
-          cos(radians(CAST(sa.lng AS float)) - radians(${lng})) +
-          sin(radians(${lat})) * sin(radians(CAST(sa.lat AS float))))
-        )) <= ${radiusMetres}
+        AND ${visibilityClause}
       ORDER BY sa.created_at DESC
     `);
 

@@ -7,7 +7,7 @@ import { DRIZZLE } from '../../database/database.module';
 import type { DrizzleDB } from '../../database/database.module';
 import { users, userBlocks, userReports, userLocations } from '../../database/schema';
 import { UpdateProfileDto, UpdateLocationDto, ReportUserDto, VerifyPhoneOtpDto } from './dto';
-import { CloudinaryService } from './cloudinary.service';
+import { R2StorageService } from './r2-storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { getRedisConnectionOptions } from '../../config/redis-connection';
 
@@ -18,7 +18,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
-    private readonly cloudinaryService: CloudinaryService,
+    private readonly r2StorageService: R2StorageService,
     private readonly configService: ConfigService,
     private readonly notificationsService: NotificationsService,
   ) {}
@@ -171,7 +171,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     const user = await this.findById(userId);
     if (!user) throw new NotFoundException('USER_NOT_FOUND');
 
-    const avatarUrl = await this.cloudinaryService.uploadAvatar(buffer, userId);
+    const avatarUrl = await this.r2StorageService.uploadAvatar(buffer, userId);
 
     await this.db
       .update(users)

@@ -139,10 +139,11 @@ export class EmergencyController {
    */
   @Get('active-near')
   getActiveSosNear(
+    @CurrentUser() user: { id: string },
     @Query('lat', ParseFloatPipe) lat: number,
     @Query('lng', ParseFloatPipe) lng: number,
     @Query('radius', new DefaultValuePipe(2000), ParseIntPipe) radius: number,
   ) {
-    return this.emergencyService.getActiveSosNear(lat, lng, radius);
+    return this.emergencyService.getActiveSosNear(lat, lng, radius, user.id);
   }
 }

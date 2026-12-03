@@ -15,7 +15,7 @@ import { CreateReportDto } from '../reports/dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrService } from '../qr/qr.service';
 import { MessagesService } from '../messages/messages.service';
-import { CloudinaryService } from '../users/cloudinary.service';
+import { R2StorageService } from '../users/r2-storage.service';
 import { ClaimQrDto } from '../qr/dto';
 import { SupportService } from '../support/support.service';
 import { CreateSupportTicketDto } from '../support/dto';
@@ -36,7 +36,7 @@ export class PublicService {
     private readonly notificationsService: NotificationsService,
     private readonly qrService: QrService,
     private readonly messagesService: MessagesService,
-    private readonly cloudinaryService: CloudinaryService,
+    private readonly r2StorageService: R2StorageService,
     private readonly supportService: SupportService,
   ) {}
 
@@ -150,7 +150,7 @@ export class PublicService {
       throw new NotFoundException('REPORT_NOT_FOUND');
     }
 
-    const photoUrl = await this.cloudinaryService.uploadReportPhoto(fileBuffer, reportId);
+    const photoUrl = await this.r2StorageService.uploadReportPhoto(fileBuffer, reportId);
 
     await this.db
       .update(reports)

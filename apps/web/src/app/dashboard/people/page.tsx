@@ -59,7 +59,7 @@ export default function PeoplePage() {
         if (cancelled) return;
         setTags(tagList);
         setConvos(conversations);
-        const primary = contacts.find((c) => c.isPrimary && c.status === 'accepted' && c.contact);
+        const primary = contacts.find((c) => c.isPrimarySos && c.status === 'accepted' && c.contact);
         if (primary?.contact) setSosName(`${primary.contact.firstName} ${primary.contact.lastName}`);
         if (memberships[0]) {
           setFamily(await families.get(memberships[0].familyId));

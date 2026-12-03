@@ -8,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from './users.service';
 import { DRIZZLE } from '../../database/database.module';
-import { CloudinaryService } from './cloudinary.service';
+import { R2StorageService } from './r2-storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 // ─── Base user fixture ─────────────────────────────────────────────────────
@@ -68,9 +68,10 @@ jest.mock('ioredis', () => {
 });
 
 // ─── External service mocks ────────────────────────────────────────────────
-const mockCloudinary = {
+const mockR2Storage = {
   uploadAvatar: jest.fn(),
   uploadReportPhoto: jest.fn(),
+  uploadQrPhoto: jest.fn(),
 };
 
 const mockNotifications = {
@@ -93,7 +94,7 @@ async function buildService(db: ReturnType<typeof makeMockDb>) {
     providers: [
       UsersService,
       { provide: DRIZZLE, useValue: db },
-      { provide: CloudinaryService, useValue: mockCloudinary },
+      { provide: R2StorageService, useValue: mockR2Storage },
       { provide: ConfigService, useValue: mockConfig },
       { provide: NotificationsService, useValue: mockNotifications },
     ],
@@ -175,15 +176,15 @@ describe('UsersService', () => {
 
   // ── TC-01-036/037/038: uploadAvatar ────────────────────────────────────
   describe('uploadAvatar', () => {
-    it('TC-01-036 — uploads to Cloudinary and updates avatar_url', async () => {
+    it('TC-01-036 — uploads to R2 and updates avatar_url', async () => {
       const db = makeMockDb();
       db.limit.mockResolvedValue([baseUser]);
-      mockCloudinary.uploadAvatar.mockResolvedValue('https://cdn.example.com/avatar.jpg');
+      mockR2Storage.uploadAvatar.mockResolvedValue('https://cdn.example.com/avatar.jpg');
       const service = await buildService(db);
 
       const result = await service.uploadAvatar('user-1', Buffer.from('fake-image'));
 
-      expect(mockCloudinary.uploadAvatar).toHaveBeenCalledWith(
+      expect(mockR2Storage.uploadAvatar).toHaveBeenCalledWith(
         expect.any(Buffer),
         'user-1',
       );
@@ -197,7 +198,7 @@ describe('UsersService', () => {
       const service = await buildService(db);
 
       await expect(service.uploadAvatar('ghost', Buffer.from('x'))).rejects.toThrow(NotFoundException);
-      expect(mockCloudinary.uploadAvatar).not.toHaveBeenCalled();
+      expect(mockR2Storage.uploadAvatar).not.toHaveBeenCalled();
     });
   });
 
