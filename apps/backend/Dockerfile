@@ -70,6 +70,9 @@ COPY --from=builder /app/apps/backend/src/database/migrations ./apps/backend/src
 COPY --from=builder /app/apps/backend/drizzle.config.ts ./apps/backend/drizzle.config.ts
 COPY --from=builder /app/apps/backend/tsconfig.json ./apps/backend/tsconfig.json
 
+# One-shot Cloudinary → R2 media migration (Dokploy terminal: pnpm --filter @safetag/backend migrate:r2)
+COPY --from=builder /app/apps/backend/src/scripts ./apps/backend/src/scripts
+
 # Entrypoint — runs migrations, then boots the API
 COPY apps/backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh

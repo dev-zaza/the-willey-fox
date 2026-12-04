@@ -2,24 +2,18 @@
  * One-time migration: copy Cloudinary-hosted avatars / report photos / tag photos to R2
  * and rewrite DB URLs.
  *
- * Run (from safetag/):
+ * Local:
+ *   pnpm --filter @safetag/backend migrate:r2
+ *
+ * Dokploy terminal (from /app):
+ *   MIGRATE_R2_DRY_RUN=1 pnpm --filter @safetag/backend migrate:r2
  *   pnpm --filter @safetag/backend migrate:r2
  *
  * Requires DATABASE_URL + R2_* env vars. Dry-run with MIGRATE_R2_DRY_RUN=1.
  */
-import { resolve } from 'path';
-import { config } from 'dotenv';
-import postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import { eq, like } from 'drizzle-orm';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
-import { users } from '../database/schema/users.schema';
-import { reports } from '../database/schema/reports.schema';
-import { qrCodes } from '../database/schema/qr-codes.schema';
-
-config({ path: resolve(__dirname, '../../../../.env') });
-config({ path: resolve(__dirname, '../../.env') });
+import postgres from 'postgres';
 
 const dryRun = process.env.MIGRATE_R2_DRY_RUN === '1';
 const CLOUDINARY_HOST = 'res.cloudinary.com';
@@ -55,7 +49,6 @@ async function main() {
   });
 
   const sql = postgres(databaseUrl, { max: 1 });
-  const db = drizzle(sql, { schema: { users, reports, qrCodes } });
 
   async function put(key: string, body: Buffer): Promise<string> {
     if (!dryRun) {
@@ -76,18 +69,18 @@ async function main() {
   let skipped = 0;
   let failed = 0;
 
-  const avatarRows = await db
-    .select({ id: users.id, avatarUrl: users.avatarUrl })
-    .from(users)
-    .where(like(users.avatarUrl, `%${CLOUDINARY_HOST}%`));
+  const avatarRows = await sql<{ id: string; avatar_url: string | null }[]>`
+    SELECT id, avatar_url FROM users
+    WHERE avatar_url LIKE ${'%' + CLOUDINARY_HOST + '%'}
+  `;
 
   for (const row of avatarRows) {
-    if (!isCloudinaryUrl(row.avatarUrl)) {
+    if (!isCloudinaryUrl(row.avatar_url)) {
       skipped += 1;
       continue;
     }
     try {
-      const raw = await download(row.avatarUrl);
+      const raw = await download(row.avatar_url);
       const body = await sharp(raw)
         .rotate()
         .resize(400, 400, { fit: 'cover', position: 'attention' })
@@ -96,7 +89,11 @@ async function main() {
       const key = `avatars/user_${row.id}.webp`;
       const nextUrl = await put(key, body);
       if (!dryRun) {
-        await db.update(users).set({ avatarUrl: nextUrl, updatedAt: new Date() }).where(eq(users.id, row.id));
+        await sql`
+          UPDATE users
+          SET avatar_url = ${nextUrl}, updated_at = NOW()
+          WHERE id = ${row.id}::uuid
+        `;
       }
       migrated += 1;
       console.log(`avatar ${row.id} → ${nextUrl}`);
@@ -106,18 +103,18 @@ async function main() {
     }
   }
 
-  const reportRows = await db
-    .select({ id: reports.id, photoUrl: reports.photoUrl })
-    .from(reports)
-    .where(like(reports.photoUrl, `%${CLOUDINARY_HOST}%`));
+  const reportRows = await sql<{ id: string; photo_url: string | null }[]>`
+    SELECT id, photo_url FROM reports
+    WHERE photo_url LIKE ${'%' + CLOUDINARY_HOST + '%'}
+  `;
 
   for (const row of reportRows) {
-    if (!isCloudinaryUrl(row.photoUrl)) {
+    if (!isCloudinaryUrl(row.photo_url)) {
       skipped += 1;
       continue;
     }
     try {
-      const raw = await download(row.photoUrl);
+      const raw = await download(row.photo_url);
       const body = await sharp(raw)
         .rotate()
         .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
@@ -126,10 +123,11 @@ async function main() {
       const key = `report-photos/report_${row.id}.webp`;
       const nextUrl = await put(key, body);
       if (!dryRun) {
-        await db
-          .update(reports)
-          .set({ photoUrl: nextUrl, updatedAt: new Date() })
-          .where(eq(reports.id, row.id));
+        await sql`
+          UPDATE reports
+          SET photo_url = ${nextUrl}, updated_at = NOW()
+          WHERE id = ${row.id}::uuid
+        `;
       }
       migrated += 1;
       console.log(`report ${row.id} → ${nextUrl}`);
@@ -139,18 +137,18 @@ async function main() {
     }
   }
 
-  const qrRows = await db
-    .select({ id: qrCodes.id, photoUrl: qrCodes.photoUrl })
-    .from(qrCodes)
-    .where(like(qrCodes.photoUrl, `%${CLOUDINARY_HOST}%`));
+  const qrRows = await sql<{ id: string; photo_url: string | null }[]>`
+    SELECT id, photo_url FROM qr_codes
+    WHERE photo_url LIKE ${'%' + CLOUDINARY_HOST + '%'}
+  `;
 
   for (const row of qrRows) {
-    if (!isCloudinaryUrl(row.photoUrl)) {
+    if (!isCloudinaryUrl(row.photo_url)) {
       skipped += 1;
       continue;
     }
     try {
-      const raw = await download(row.photoUrl);
+      const raw = await download(row.photo_url);
       const body = await sharp(raw)
         .rotate()
         .resize(800, 800, { fit: 'inside', withoutEnlargement: true })
@@ -159,10 +157,11 @@ async function main() {
       const key = `qr-photos/qr_${row.id}.webp`;
       const nextUrl = await put(key, body);
       if (!dryRun) {
-        await db
-          .update(qrCodes)
-          .set({ photoUrl: nextUrl, updatedAt: new Date() })
-          .where(eq(qrCodes.id, row.id));
+        await sql`
+          UPDATE qr_codes
+          SET photo_url = ${nextUrl}, updated_at = NOW()
+          WHERE id = ${row.id}::uuid
+        `;
       }
       migrated += 1;
       console.log(`qr photo ${row.id} → ${nextUrl}`);
