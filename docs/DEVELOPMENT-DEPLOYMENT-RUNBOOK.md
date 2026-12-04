@@ -91,7 +91,7 @@ Configure these on the **backend** host (secrets) and in **Vercel** / **EAS** fo
 | `API_BASE_URL` | Public **API** prefix if used for links (e.g. `https://api.your-domain.com/api/v1`) |
 | `GOOGLE_CALLBACK_URL` | Must match **hosted** OAuth redirect (e.g. `https://api…/api/v1/auth/google/callback`) |
 | `MOBILE_APP_SCHEME` | Must match `apps/mobile/app.json` → `expo.scheme` (`thewileyfox`) |
-| Optional | `CLOUDINARY_*`, `MAPBOX_ACCESS_TOKEN`, email/SMS/push providers — use `console` modes for minimal dev |
+| Optional | `R2_*`, `MAPBOX_ACCESS_TOKEN`, email/SMS/push providers — use `console` modes for minimal dev |
 
 See `apps/backend/.env.example` for the full list.
 
@@ -257,7 +257,7 @@ Before asking testers to use **Google sign-in** or **mobile OAuth**:
 | API | **Fly.io** / **Render** free / small **VPS** | API must stay awake for sockets/queues; Render free sleeps. |
 | Postgres | **Neon** / **Supabase** | Generous dev tiers; check connection limits. |
 | Redis | **Upstash** | TLS and connection caps; configure Nest/ioredis accordingly. |
-| Media | **Cloudinary** | Free tier for development uploads if enabled. |
+| Media | **Cloudflare R2** | Bucket + custom domain (`media.thewileyfox.com`); set `R2_*` env vars. |
 
 **Reality check:** one single “all-in-one” free PaaS running Postgres, Redis, and a never-sleeping Node API is uncommon. The **split architecture** (Vercel + managed DB + managed Redis + small API host) is the practical dev/staging pattern.
 
